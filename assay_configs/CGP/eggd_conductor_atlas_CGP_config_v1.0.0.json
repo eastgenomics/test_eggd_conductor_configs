@@ -454,9 +454,9 @@
         "pon_name": "INPUT-dx_project_name",
         "coverage_files": {
           "$dnanexus_link": {
-              "job": "analysis_6",
-              "field": "coverage_cnn"
-            }
+            "job": "analysis_6",
+            "field": "coverage_cnn"
+          }
         }
       },
       "output_dirs": {
@@ -490,7 +490,7 @@
             "project": "project-Fkb6Gkj433GVVvj73J7x8KbV",
             "id": "file-JFp7fG0453KjK25zPx1bYF8J"
           }
-          },
+        },
         "stage-fgbio.reference_fasta": {
           "$dnanexus_link": {
             "project": "project-Fkb6Gkj433GVVvj73J7x8KbV",
@@ -687,7 +687,7 @@
           }
         },
         "stage-purple.ensembl_data": {
-          "$dnanexus_link": {  
+          "$dnanexus_link": {
             "project": "project-Fkb6Gkj433GVVvj73J7x8KbV",
             "id": "file-J892FbQ493ZPf7pZzpjX05P6"
           }
@@ -714,7 +714,7 @@
           }
         },
         "stage-cnvkit_batch.baits": {
-          "$dnanexus_link": {  
+          "$dnanexus_link": {
             "project": "project-Fkb6Gkj433GVVvj73J7x8KbV",
             "id": "file-JBxvjg8433GxJf9Xypj5qyXf"
           }
