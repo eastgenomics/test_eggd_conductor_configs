@@ -126,7 +126,7 @@
         "stage-sentieon_tnbam.somatic_algo": "TNhaplotyper2",
         "stage-eggd_vep.panel_bed": {
           "$dnanexus_link": {
-            "project": "project-Fkb6Gkj433GVVvj73J7x8KbV",
+            "project": "project-JG8ZbYj4QxYYz90BZG2jfV1J",
             "id": "file-JG5K99Q4G7bzz2P7v2BFy8qZ"
           }
         },
@@ -138,7 +138,10 @@
           }
         },
         "stage-eggd_vep.config_file": {
-          "$dnanexus_link": "file-JG7z5204Y47310KQYxZ6KX0F"
+          "$dnanexus_link": {
+            "project": "project-JFzFKv04Y474150gZ1qzQGpZ",
+            "id": "file-JG7z5204Y47310KQYxZ6KX0F"
+          }
         },
         "stage-verifybamid.input_file": {
           "$dnanexus_link": {
