@@ -15,7 +15,8 @@ name: Test CGP assay config
 #   vars.DX_REFERENCE_WORKBOOK  - project-xxx:file-xxx workbook to diff against
 #                                 (made from the same test VCF). The full diff
 #                                 report is uploaded to the DNAnexus output
-#                                 folder; a summary is shown on the run page.
+#                                 folder and printed in the job log; a summary
+#                                 is shown on the run page.
 #                                 Unset: no comparison is done.
 #   vars.WORKBOOK_IGNORE_SHEETS - space separated sheet names to skip in the diff.
 #                                 Unset: all sheets are compared.
@@ -44,6 +45,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -85,6 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -114,7 +118,7 @@ jobs:
             exit 1
           fi
 
-          # full report goes to DNAnexus, only the summary goes on the run page
+          # full report goes to DNAnexus (and the job log), the summary goes on the run page
           mkdir -p diff
           args=(--report diff/workbook_diff.md --summary diff/workbook_diff_summary.md)
           for sheet in $IGNORE_SHEETS; do args+=(--ignore-sheet "$sheet"); done
