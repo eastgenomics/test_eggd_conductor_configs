@@ -1,0 +1,159 @@
+name: Test CGP assay config
+
+# Runs eggd_vep (version taken from the Atlas main workflow in the config)
+# and eggd_generate_variant_workbook on DNAnexus against a test VCF
+# whenever a PR changes the CGP assay config, then compares the workbook
+# produced against a reference workbook.
+#
+# REQUIRED repository settings (the run fails if any are missing):
+#   secrets.DNANEXUS_API_TOKEN  - DNAnexus API token (agent/service account,
+#                                 CONTRIBUTE on the test project)
+#   vars.DX_TEST_PROJECT        - project-xxx to run the test jobs in
+#   vars.DX_TEST_VCF            - project-xxx:file-xxx test VCF for VEP input
+#
+# OPTIONAL repository settings (safe to leave unset):
+#   vars.DX_REFERENCE_WORKBOOK  - project-xxx:file-xxx workbook to diff against
+#                                 (made from the same test VCF). The full diff
+#                                 report is uploaded to the DNAnexus output
+#                                 folder; a summary is shown on the run page.
+#                                 Unset: no comparison is done.
+#   vars.WORKBOOK_IGNORE_SHEETS - space separated sheet names to skip in the diff.
+#                                 Unset: all sheets are compared.
+#   vars.FAIL_ON_WORKBOOK_DIFF  - "true" to fail the check if the workbooks differ.
+#                                 Unset: differences are reported but don't fail.
+#
+# Third party actions are pinned to full commit SHAs (tag in the comment).
+
+on:
+  pull_request:
+    paths:
+      - "assay_configs/CGP/**"
+      - ".github/scripts/**"
+      - ".github/workflows/test_cgp_config.yml"
+
+concurrency:
+  group: test-cgp-config-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r .github/scripts/requirements-test.txt
+
+      - name: Run unit tests
+        run: python -m pytest .github/scripts/tests -v
+
+  test-cgp-config:
+    needs: unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DNANEXUS_API_TOKEN: ${{ secrets.DNANEXUS_API_TOKEN }}
+      DX_TEST_PROJECT: ${{ vars.DX_TEST_PROJECT }}
+      DX_TEST_VCF: ${{ vars.DX_TEST_VCF }}
+      DX_REFERENCE_WORKBOOK: ${{ vars.DX_REFERENCE_WORKBOOK }}
+      BASE_REF: origin/${{ github.base_ref }}
+      RUN_LABEL: PR${{ github.event.pull_request.number }}_run${{ github.run_id }}_${{ github.run_attempt }}
+      DX_OUTPUT_FOLDER: /conductor_config_ci/PR${{ github.event.pull_request.number }}_run${{ github.run_id }}_${{ github.run_attempt }}
+      OUTPUT_DIR: outputs
+      REFERENCE_DIR: reference
+
+    steps:
+      - name: Check required settings
+        run: |
+          missing=0
+          for v in DNANEXUS_API_TOKEN DX_TEST_PROJECT DX_TEST_VCF; do
+            if [ -z "${!v}" ]; then
+              echo "::error::${v} is not set in the repository secrets/variables"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r .github/scripts/requirements.txt
+
+      - name: Run VEP and eggd_generate_variant_workbook
+        run: python .github/scripts/test_cgp_config.py
+
+      - name: Compare workbook to reference
+        if: env.DX_REFERENCE_WORKBOOK != ''
+        env:
+          IGNORE_SHEETS: ${{ vars.WORKBOOK_IGNORE_SHEETS }}
+          FAIL_ON_DIFF: ${{ vars.FAIL_ON_WORKBOOK_DIFF }}
+        run: |
+          shopt -s nullglob
+          new=(outputs/*.xlsx)
+          ref=(reference/*.xlsx)
+          if [ ${#new[@]} -ne 1 ] || [ ${#ref[@]} -ne 1 ]; then
+            if [ ! -f dx_job_ids.txt ]; then
+              echo "No CGP config changed, so no workbook to compare"
+              exit 0
+            fi
+            echo "::error::Expected one new and one reference workbook, found ${#new[@]} and ${#ref[@]}"
+            exit 1
+          fi
+
+          # full report goes to DNAnexus, only the summary goes on the run page
+          mkdir -p diff
+          args=(--report diff/workbook_diff.md --summary diff/workbook_diff_summary.md)
+          for sheet in $IGNORE_SHEETS; do args+=(--ignore-sheet "$sheet"); done
+          [ "$FAIL_ON_DIFF" = "true" ] && args+=(--fail-on-diff)
+
+          rc=0
+          python .github/scripts/compare_workbooks.py "${ref[0]}" "${new[0]}" "${args[@]}" || rc=$?
+
+          report_id=$(python .github/scripts/upload_to_dnanexus.py diff/workbook_diff.md)
+
+          {
+            cat diff/workbook_diff_summary.md
+            echo
+            echo "Full report on DNAnexus: \`${report_id}\` (\`${DX_TEST_PROJECT}:${DX_OUTPUT_FOLDER}/workbook_diff.md\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit $rc
+
+      - name: Upload workbook
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cgp-config-test-workbook
+          path: outputs/
+          if-no-files-found: ignore
+
+      - name: Terminate DNAnexus jobs on failure or cancellation
+        if: failure() || cancelled()
+        run: |
+          [ -f dx_job_ids.txt ] || exit 0
+          python - <<'EOF'
+          import os, dxpy
+          dxpy.set_security_context({
+              "auth_token_type": "Bearer",
+              "auth_token": os.environ["DNANEXUS_API_TOKEN"],
+          })
+          for job_id in open("dx_job_ids.txt").read().split():
+              state = dxpy.DXJob(job_id).describe()["state"]
+              if state not in ("done", "failed", "terminated"):
+                  print(f"Terminating {job_id} ({state})")
+                  dxpy.DXJob(job_id).terminate()
+          EOF
